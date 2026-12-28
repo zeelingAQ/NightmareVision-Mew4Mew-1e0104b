@@ -1,0 +1,446 @@
+package funkin.utils;
+
+import lime.app.Application;
+import lime.graphics.Image;
+
+import openfl.Lib;
+
+/**
+ * Utility class to make accessing window properties a bit easier
+ */
+@:nullSafety
+class WindowUtil
+{
+	/**
+	 * The width of the display in pixels.
+	 */
+	public static var monitorResolutionWidth(get, never):Float;
+	
+	/**
+	 * The height of the display in pixels.
+	 */
+	public static var monitorResolutionHeight(get, never):Float;
+	
+	static function get_monitorResolutionWidth():Float
+	{
+		final b = FlxG.stage.window.display.bounds;
+		// 安卓上 display.bounds 常常还是竖屏的（宽 < 高），拿来当「屏幕宽」会把窗口算错。
+		// 横屏游戏一律取长边当宽。
+		#if (android || ios || fakewindow)
+		return Math.max(b.width, b.height);
+		#else
+		return b.width;
+		#end
+	}
+	
+	static function get_monitorResolutionHeight():Float
+	{
+		final b = FlxG.stage.window.display.bounds;
+		#if (android || ios || fakewindow)
+		return Math.min(b.width, b.height);
+		#else
+		return b.height;
+		#end
+	}
+	
+	public static var defaultAppTitle(get, never):String;
+	
+	@:nullSafety(Off)
+	static function get_defaultAppTitle():String return Application.current.meta['name'];
+	
+	/**
+	 * The current window width in pixels.
+	 */
+	public static var windowWidth(get, never):Int;
+	
+	static inline function get_windowWidth():Int
+	{
+		#if (android || ios || fakewindow)
+		// 模组的 window.hx 用 `get_windowWidth() / 1.33` 算默认窗口宽（≈ 屏宽的 3/4）。
+		// 手机上必须给**手机屏幕的宽**（横屏取长边），否则算出来的是桌面尺寸，窗口比例全错。
+		final b = FlxG.stage.window.display.bounds;
+		final w = Math.max(b.width, b.height);
+		if (w > 0) return Std.int(w);
+		final ww = FlxG.stage.window.width;
+		return ww > 0 ? Std.int(ww) : Std.int(FlxG.stage.stageWidth);
+		#else
+		return FlxG.stage.window.width;
+		#end
+	}
+	
+	/**
+	 * The current window height in pixels.
+	 */
+	public static var windowHeight(get, never):Int;
+	
+	static inline function get_windowHeight():Int
+	{
+		#if (android || ios || fakewindow)
+		final b = FlxG.stage.window.display.bounds;
+		final h = Math.min(b.width, b.height);
+		if (h > 0) return Std.int(h);
+		final wh = FlxG.stage.window.height;
+		return wh > 0 ? Std.int(wh) : Std.int(FlxG.stage.stageHeight);
+		#else
+		return FlxG.stage.window.height;
+		#end
+	}
+	
+	/**
+	 * The current `x` position of the window on the screen.
+	 */
+	public static var windowX(get, set):Int;
+	
+	static inline function get_windowX():Int
+	{
+		#if (android || ios || fakewindow)
+		// 手机上窗口永远满屏，x 恒为 0；但模组用 get_windowX() 当「窗口居中时的位置」来当基准，
+		// 直接给 0 会让它把画面整体推到左上。这里返回桌面语义下的居中 x：
+		// 窗口宽按屏宽 / 1.33（模组 window.hx 就是这么算的），居中即 (屏宽 - 窗口宽) / 2。
+		final bb = FlxG.stage.window.display.bounds;
+		final dw = Math.max(bb.width, bb.height);
+		return Std.int((dw - dw / 1.33) * 0.5);
+		#else
+		return FlxG.stage.window.x;
+		#end
+	}
+	
+	static inline function set_windowX(value:Int):Int
+	{
+		FlxG.stage.window.x = value;
+		return value;
+	}
+	
+	/**
+	 * The current `y` position of the window on the screen.
+	 */
+	public static var windowY(get, set):Int;
+	
+	static inline function get_windowY():Int return FlxG.stage.window.y;
+	
+	static inline function set_windowY(value:Int):Int
+	{
+		FlxG.stage.window.y = value;
+		return value;
+	}
+	
+	/**
+	 * Gets or sets the window's borderless state.
+	 */
+	public static var borderless(get, set):Bool;
+	
+	static inline function get_borderless():Bool return FlxG.stage.window.borderless;
+	
+	static inline function set_borderless(value:Bool):Bool
+	{
+		FlxG.stage.window.borderless = value;
+		return value;
+	}
+	
+	/**
+	 * Gets or sets the window opacity. Range is `0.0` (invisible) to `1.0` (fully opaque).
+	 * 
+	 * Note: Not supported on all platforms.
+	 */
+	public static var opacity(get, set):Float;
+	
+	static inline function get_opacity():Float
+	{
+		#if (android || ios || fakewindow)
+		return FakeWindow.alpha;
+		#else
+		return FlxG.stage.window.opacity;
+		#end
+	}
+	
+	static inline function set_opacity(value:Float):Float
+	{
+		#if (android || ios || fakewindow)
+		// 安卓没有窗口透明度，记到假窗口上
+		FakeWindow.externalWindowScript = true;
+		return FakeWindow.alpha = value;
+		#else
+		FlxG.stage.window.opacity = value;
+		return value;
+		#end
+	}
+	
+	/**
+	 * Gets or sets the window's minimized state.
+	 */
+	public static var minimized(get, set):Bool;
+	
+	static inline function get_minimized():Bool return FlxG.stage.window.minimized;
+	
+	static inline function set_minimized(value:Bool):Bool
+	{
+		FlxG.stage.window.minimized = value;
+		return value;
+	}
+	
+	/**
+	 * Gets or sets the window's maximized state.
+	 */
+	public static var maximized(get, set):Bool;
+	
+	static inline function get_maximized():Bool return FlxG.stage.window.maximized;
+	
+	static inline function set_maximized(value:Bool):Bool
+	{
+		#if (android || ios || fakewindow)
+		// 手机上「最大化」没有意义，真写下去会让系统重新布局窗口
+		return false;
+		#else
+		FlxG.stage.window.maximized = value;
+		return value;
+		#end
+	}
+	
+	/**
+	 * Returns a `FlxPoint` representing the monitor's resolution.
+	 */
+	public static inline function getMonitorResolution():FlxPoint
+	{
+		return FlxPoint.weak(monitorResolutionWidth, monitorResolutionHeight);
+	}
+	
+	/**
+	 * Returns a `FlxPoint` representing the window's current position.
+	 */
+	public static inline function getWindowPosition():FlxPoint
+	{
+		return FlxPoint.weak(FlxG.stage.window.x, FlxG.stage.window.y);
+	}
+	
+	/**
+	 * Returns a `FlxPoint` representing the window's current size.
+	 */
+	public static inline function getWindowSize():FlxPoint
+	{
+		return FlxPoint.weak(FlxG.stage.window.width, FlxG.stage.window.height);
+	}
+	
+	/**
+	 * Sets the window title. Optionally append to, prepend to, or replace the current title.
+	 * @param arg The string to apply. Defaults to the application name if `null`.
+	 * @param append If `true`, appends `arg` to the current title.
+	 * @param prepend If `true`, prepends `arg` to the current title. Takes priority over `append`.
+	 */
+	public static function setTitle(?arg:String, append:Bool = false, prepend:Bool = false)
+	{
+		arg ??= defaultAppTitle;
+		
+		if (prepend) FlxG.stage.window.title = arg + FlxG.stage.window.title;
+		else if (append) FlxG.stage.window.title += arg;
+		else FlxG.stage.window.title = arg;
+	}
+	
+	/**
+	 * Resets the window title to the default application name.
+	 */
+	public static inline function resetTitle()
+	{
+		FlxG.stage.window.title = defaultAppTitle;
+	}
+	
+	/**
+	 * Moves the window to an absolute position on the screen.
+	 * @param x The target `x` coordinate.
+	 * @param y The target `y` coordinate.
+	 */
+	/**
+	 * 手机端 = 窗口几何由假窗口负责，脚本不要再直接写原生窗口。
+	 * 给 content 脚本（suki/window.hx）用来分两条线走。
+	 */
+	#if (android || ios)
+	public static var isMobile:Bool = true;
+	#else
+	public static var isMobile:Bool = false;
+	#end
+
+	/**
+	 * 脚本要的窗口尺寸。手机端只记下来交给假窗口，桌面端才真的改窗口。
+	 */
+	public static function setWindowSize(width:Int, height:Int):Void
+	{
+		#if (android || ios || fakewindow)
+		FakeWindow.noteWindowSize(width, height);
+		FakeWindow.apply();
+		#else
+		FlxG.stage.window.width = width;
+		FlxG.stage.window.height = height;
+		#end
+	}
+
+	public static inline function setWindowPosition(x:Int, y:Int)
+	{
+		#if (android || ios || fakewindow)
+		// 不碰原生窗口：位置只交给假窗口用（写进去会让 Android 上窗口整体偏移，露出灰边）
+		FakeWindow.noteWindowMove(x, y);
+		FakeWindow.apply();
+		#else
+		FlxG.stage.window.x = x;
+		FlxG.stage.window.y = y;
+		#end
+	}
+	
+	/**
+	 * Centers the window on the monitor.
+	 */
+	public static inline function centerWindow()
+	{
+		FlxG.stage.window.x = Std.int((monitorResolutionWidth - FlxG.stage.window.width) / 2);
+		FlxG.stage.window.y = Std.int((monitorResolutionHeight - FlxG.stage.window.height) / 2);
+	}
+	
+	/**
+	 * Centers the window around a given point.
+	 * @param point The point to center on. Uses `(0, 0)` if `null`.
+	 */
+	public static inline function centerWindowOnPoint(?point:FlxPoint)
+	{
+		FlxG.stage.window.x = Std.int((point?.x ?? 0) - (FlxG.stage.window.width / 2));
+		FlxG.stage.window.y = Std.int((point?.y ?? 0) - (FlxG.stage.window.height / 2));
+	}
+	
+	/**
+	 * Returns the center point of the window in screen coordinates.
+	 */
+	public static inline function getCenterWindowPoint():FlxPoint
+	{
+		return FlxPoint.weak(FlxG.stage.window.x + (FlxG.stage.window.width / 2), FlxG.stage.window.y + (FlxG.stage.window.height / 2));
+	}
+	
+	/**
+	 * Checks whether the window fits entirely within the monitor bounds.
+	 */
+	public static inline function isWindowOnScreen():Bool
+	{
+		return FlxG.stage.window.x >= 0
+			&& FlxG.stage.window.y >= 0
+			&& FlxG.stage.window.x + FlxG.stage.window.width <= monitorResolutionWidth
+			&& FlxG.stage.window.y + FlxG.stage.window.height <= monitorResolutionHeight;
+	}
+	
+	/**
+	 * If the window is partially or fully off-screen, re-centers it on the monitor.
+	 */
+	public static inline function clampWindowToScreen()
+	{
+		if (!isWindowOnScreen()) centerWindow();
+	}
+	
+	/**
+	 * Flashes the window in the taskbar to grab the user's attention.
+	 * 
+	 * Note: Behavior varies by platform.
+	 */
+	public static inline function flash()
+	{
+		FlxG.stage.window.alert('', '');
+	}
+	
+	public static function setGameDimensions(width:Int, height:Int, cameras:Array<FlxCamera>)
+	{
+		var newWidth:Int = width;
+		var newHeight:Int = height;
+		var scaledHeight:Int = height;
+		
+		for (camera in cameras)
+		{
+			camera.width = FlxG.width;
+			if (newHeight <= FlxG.height)
+			{
+				camera.height = Std.int(FlxG.height * (FlxG.width / newHeight));
+				scaledHeight = camera.height;
+			}
+		}
+		if (!FlxG.fullscreen)
+		{
+			FlxG.resizeWindow(newWidth, newHeight);
+			FlxG.stage.window.x = Std.int((monitorResolutionWidth - newWidth) / 2);
+			FlxG.stage.window.y = Std.int((monitorResolutionHeight - newHeight) / 2);
+		}
+		
+		var s = new funkin.backend.FunkinRatioScaleMode();
+		s.height = scaledHeight;
+		FlxG.scaleMode = s;
+	}
+	
+	/**
+	 * Gracefully exits the application.
+	 */
+	public static function exit()
+	{
+		openfl.system.System.exit(0);
+	}
+	
+	#if FEATURE_DEBUG_TRACY
+	/**
+	 * Initialize the tracy profiler.
+	 * Taken from base game: https://github.com/FunkinCrew/Funkin/blob/main/source/funkin/util/WindowUtil.hx
+	 */
+	public static function initTracy():Void
+	{
+		openfl.Lib.current.stage.addEventListener(openfl.events.Event.EXIT_FRAME, (e:openfl.events.Event) -> {
+			cpp.vm.tracy.TracyProfiler.frameMark();
+		});
+		
+		cpp.vm.tracy.TracyProfiler.setThreadName("main");
+	}
+	#end
+	
+	/**
+	 * Resizes the windows and repositions it to be the in the position it opened in.
+	 */
+	public static function resetWindow()
+	{
+		#if (android || ios || fakewindow)
+		FakeWindow.reset();
+		return;
+		#else
+		final window = lime.app.Application.current.window;
+		
+		if (window == null) return;
+		
+		#if mac
+		final dpiScale = 1.0;
+		#else
+		final dpi = lime.system.System.getDisplay(0)?.dpi ?? 96;
+		final dpiScale = dpi / 96;
+		#end
+		
+		@:privateAccess
+		{
+			window.width = Std.int(Main.startMeta.width * dpiScale);
+			window.height = Std.int(Main.startMeta.height * dpiScale);
+		}
+		
+		centerWindow();
+		#end
+	}
+	
+	/**
+	 * Changes the windows `icon` from a file path
+	 */
+	public static function setIconFromPath(path:String)
+	{
+		if (!FunkinAssets.exists(path))
+		{
+			Logger.log('Could not find Icon $path', ERROR);
+			return;
+		}
+		
+		FlxG.stage.window.setIcon(Image.fromBytes(FunkinAssets.getBytes(path)));
+	}
+
+	#if (android || ios || fakewindow)
+	static var __fakeWindowInit:Bool = initFakeWindow();
+	
+	static function initFakeWindow():Bool
+	{
+		FakeWindow.init();
+		return true;
+	}
+	#end
+}

@@ -1,0 +1,262 @@
+package mobile;
+
+#if mobile
+import flixel.FlxG;
+import flixel.input.keyboard.FlxKey;
+import flixel.FlxCamera;
+import flixel.input.touch.FlxTouch;
+
+import funkin.backend.MusicBeatState;
+import funkin.backend.MusicBeatSubstate;
+import mobile.backend.MobileUtil;
+import mobile.backend.flixel.TouchButton;
+import mobile.backend.flixel.input.TouchInputID;
+
+/**
+ * 把屏幕按键喂给 `FlxG.keys`，让桌面写法的模组脚本（`FlxG.keys.justPressed.LEFT`）也能用。
+ *
+ * 这一版是重写过的：**不再读 TouchButton 自己的输入状态**，只拿按钮的矩形做命中测试，
+ * 自己按「一根手指 -> 一个键」来发 press / release。
+ *
+ * 为什么必须这样：TouchButton 自己响应触摸会把按下写进 `Controls`，我们再把同一根手指
+ * 镜像成 `FlxG.keys`，等于一次点击被两套输入系统各消费一次；再叠加 `MobileUtil`
+ * 因为看到 `FlxG.keys.justPressed` 就把输入方式判成键盘、把按钮 `active=false` 藏起来，
+ * 手指还按着时按钮又被显示回来 -> 又是一次新的 justPressed。表现就是「按一下跳好几个」。
+ *
+ * 所以现在：按钮只当贴图（菜单键 active 恒为 false），输入完全由这里按触摸点算，
+ * 一根手指在一次按下期间只会产生一次 press。
+ */
+class MobileKeyBridge
+{
+	static var inited:Bool = false;
+
+	/** 这桥当前按住的键（避免误放真实键盘的按键）。 */
+	static var held:Map<Int, Bool> = new Map<Int, Bool>();
+
+	/** 手指 id -> 它按住的键。 */
+	static var touchKeys:Map<Int, FlxKey> = new Map<Int, FlxKey>();
+
+	/** 键 -> 按住它的手指 id（同一个键只认第一根手指）。 */
+	static var keyTouches:Map<Int, Int> = new Map<Int, Int>();
+
+	/** 手指 id -> 被按下的按钮（只用于视觉反馈）。 */
+	static var touchButtons:Map<Int, TouchButton> = new Map<Int, TouchButton>();
+
+	/** 切状态后的静音帧数，避免「进场的那一下」被当成新输入。 */
+	static var muteFrames:Int = 0;
+
+	/** 每个键上一次 press 的时间，挡住「一次点击被拆成多个 touch」的抖动。 */
+	static var lastPressTime:Map<Int, Float> = new Map<Int, Float>();
+
+	static inline var REpress_GUARD:Float = 0.12;
+
+	public static function init():Void
+	{
+		if (inited) return;
+		inited = true;
+
+		// preUpdate 紧跟在 FlxG.inputs.update() 之后，和真实键盘同一时间窗，
+		// justPressed / justReleased 都还只占一帧。
+		FlxG.signals.preUpdate.add(sync);
+		FlxG.signals.preStateSwitch.add(onStateSwitch);
+	}
+
+	static function onStateSwitch():Void
+	{
+		releaseAll();
+		clearTouches();
+		muteFrames = 3;
+	}
+
+	static function clearTouches():Void
+	{
+		for (t in touchButtons.keys())
+		{
+			final btn = touchButtons.get(t);
+			if (btn != null && btn.exists) btn.status = TouchButton.NORMAL;
+		}
+		touchKeys.clear();
+		keyTouches.clear();
+		touchButtons.clear();
+	}
+
+	static function releaseAll():Void
+	{
+		for (code in [for (k in held.keys()) k])
+		{
+			if (held.get(code))
+			{
+				held.set(code, false);
+				releaseKey(code);
+			}
+		}
+	}
+
+	static function getActivePad():Dynamic
+	{
+		var state = FlxG.state;
+		if (state != null)
+		{
+			var sub = state.subState;
+			if (sub != null && Std.isOfType(sub, MusicBeatSubstate))
+			{
+				var mbs:MusicBeatSubstate = cast sub;
+				if (mbs.virtualPad != null) return mbs.virtualPad;
+			}
+		}
+
+		return (MusicBeatState.instance != null) ? MusicBeatState.instance.virtualPad : null;
+	}
+
+	/** pad 按钮的 ID 映射到真正的按键。一个按钮只对应一个键。 */
+	static function keyFor(id:TouchInputID):Null<FlxKey>
+	{
+		if (id == TouchInputID.LEFT) return FlxKey.LEFT;
+		if (id == TouchInputID.RIGHT) return FlxKey.RIGHT;
+		if (id == TouchInputID.UP) return FlxKey.UP;
+		if (id == TouchInputID.DOWN) return FlxKey.DOWN;
+		if (id == TouchInputID.A) return FlxKey.ENTER;
+		if (id == TouchInputID.B) return FlxKey.ESCAPE;
+		return null;
+	}
+
+
+	static function hitTest(pad:Dynamic, touch:FlxTouch):Null<{key:FlxKey, btn:TouchButton}>
+	{
+		final buttons:Array<TouchButton> = Reflect.field(pad, 'buttons');
+		if (buttons == null) return null;
+
+		// 用 Flixel 自带的 overlaps + 按钮所在相机来判定，别自己换算坐标：
+		// touch.gameX/gameY 跟着 camGame 缩放漂移，screenX 又和 stage 像素不是一回事，
+		// 自己算怎么都会错。按钮画在 virtualPadCam 上，让 Flixel 用同一台相机做命中才是准的。
+		final cams:Array<FlxCamera> = Reflect.field(pad, 'cameras');
+		final cam:FlxCamera = (cams != null && cams.length > 0 && cams[0] != null) ? cams[0] : FlxG.camera;
+
+		for (btn in buttons)
+		{
+			if (btn == null || !btn.exists || !btn.visible) continue;
+			if (btn.IDs == null || btn.IDs.length == 0) continue;
+			if (!touch.overlaps(btn, cam)) continue;
+
+			final key:Null<FlxKey> = keyFor(btn.IDs[0]);
+			if (key == null) continue;
+
+			return {key: key, btn: btn};
+		}
+
+		return null;
+	}
+
+	static function sync():Void
+	{
+		// MobileUtil.updateInputMethod 会把「keys 有变化」判成键盘操作，然后隐藏整套按键。
+		// 我们本来就在往 keys 里写，所以每帧压回触屏。
+		@:privateAccess
+		MobileUtil.isTouchActive = true;
+
+		if (muteFrames > 0)
+		{
+			muteFrames--;
+			releaseAll();
+			clearTouches();
+			return;
+		}
+
+		final pad:Dynamic = getActivePad();
+		if (pad == null)
+		{
+			releaseAll();
+			clearTouches();
+			return;
+		}
+
+		// ① 抬起的手指，放掉它按住的键
+		for (touch in FlxG.touches.justReleased())
+			releaseTouch(touch.touchPointID);
+
+		// ② 新按下的手指：一根手指只认一个按钮，一次按下只产生一次 press
+		for (touch in FlxG.touches.justStarted())
+		{
+			if (touchKeys.exists(touch.touchPointID)) continue;
+
+			final hit = hitTest(pad, touch);
+			if (hit == null) continue;
+
+			touchKeys.set(touch.touchPointID, hit.key);
+			touchButtons.set(touch.touchPointID, hit.btn);
+			hit.btn.status = TouchButton.PRESSED;
+
+			final code:Int = cast hit.key;
+			if (!keyTouches.exists(code))
+			{
+				// 同一次点击若被安卓拆成好几个 touch，0.12 秒内不再重复触发同一个键
+				final now:Float = FlxG.game.ticks / 1000;
+				if (lastPressTime.exists(code) && now - lastPressTime.get(code) < REpress_GUARD)
+				{
+					touchKeys.remove(touch.touchPointID);
+					touchButtons.remove(touch.touchPointID);
+					hit.btn.status = TouchButton.NORMAL;
+					continue;
+				}
+
+				lastPressTime.set(code, now);
+				keyTouches.set(code, touch.touchPointID);
+				held.set(code, true);
+				pressKey(code);
+			}
+		}
+	}
+
+	static function releaseTouch(touchId:Int):Void
+	{
+		if (!touchKeys.exists(touchId)) return;
+
+		final key:FlxKey = touchKeys.get(touchId);
+		touchKeys.remove(touchId);
+
+		final btn = touchButtons.get(touchId);
+		if (btn != null && btn.exists) btn.status = TouchButton.NORMAL;
+		touchButtons.remove(touchId);
+
+		final code:Int = cast key;
+		// 还有别的手指按着同一个键就不放
+		var stillHeld:Bool = false;
+		for (t in touchKeys.keys())
+			if (cast(touchKeys.get(t)) == code) stillHeld = true;
+
+		if (!stillHeld)
+		{
+			keyTouches.remove(code);
+			held.set(code, false);
+			releaseKey(code);
+		}
+	}
+
+	/**
+	 * Flixel 的 `FlxInput` 状态机里，`press()` 只把状态推到 JUST_PRESSED，
+	 * 要等**一帧后的 `update()`** 才降成 PRESSED。也就是说「press 一次」会让
+	 * `FlxG.keys.justPressed.*` 连 2 帧为 true —— 菜单就会走两格。
+	 *
+	 * 这里 press 之后把 `last` 同步成 JUST_PRESSED，等于替它提前走过那一帧，
+	 * 于是 justPressed 精确只占 1 帧。
+	 */
+	static function pressKey(code:Int):Void
+	{
+		var input:Dynamic = @:privateAccess FlxG.keys._keyListMap.get(code);
+		if (input == null) return;
+
+		input.press();
+		input.last = input.current;
+	}
+
+	/** 同理：release() 之后把 last 同步成 JUST_RELEASED，justReleased 也只占 1 帧。 */
+	static function releaseKey(code:Int):Void
+	{
+		var input:Dynamic = @:privateAccess FlxG.keys._keyListMap.get(code);
+		if (input == null) return;
+
+		input.release();
+		input.last = input.current;
+	}
+}
+#end
