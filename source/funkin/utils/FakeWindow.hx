@@ -10,6 +10,7 @@ import flixel.util.FlxColor;
 import openfl.Lib;
 import openfl.events.Event;
 import lime.ui.Window;
+import mobile.backend.StorageSystem;
 
 /**
  * 手机版「假窗口」。
@@ -38,6 +39,46 @@ class FakeWindow
 
 	/** 是否已挂上每帧刷新。 */
 	public static var inited(default, null):Bool = false;
+
+	/**
+	 * 假窗口整体的额外偏移，单位是画面像素（本移植的逻辑宽高 = 屏幕宽高，1:1）。
+	 * 正 x = 右移，负 x = 左移；正 y = 下移，负 y = 上移。
+	 *
+	 * 想整体挪假窗口的位置，只改这两个数就行，其它都不用动：
+	 * 回放时脚本自己的位移演出会叠在它上面，不会被覆盖。
+	 */
+	public static var offsetX:Float = 0;
+	public static var offsetY:Float = 0;
+
+	/**
+	 * 可选覆盖文件：`<content 根>/window_offset.txt`，第一行 x、第二行 y。
+	 * 存在就覆盖上面两个常量——改完这个文本、重启游戏即可，不用重新打包。
+	 * 举例：第一行写 `120`、第二行写 `-40`，窗口就右移 120、上移 40。
+	 */
+	static var offsetRead:Bool = false;
+
+	static function loadOffsetFile():Void
+	{
+		if (offsetRead) return;
+		offsetRead = true;
+		try
+		{
+			final path = StorageSystem.getDirectory() + 'window_offset.txt';
+			if (!sys.FileSystem.exists(path)) return;
+			final lines = sys.io.File.getContent(path).split('\n');
+			if (lines.length > 0)
+			{
+				final v = Std.parseFloat(StringTools.trim(lines[0]));
+				if (!Math.isNaN(v)) offsetX = v;
+			}
+			if (lines.length > 1)
+			{
+				final v2 = Std.parseFloat(StringTools.trim(lines[1]));
+				if (!Math.isNaN(v2)) offsetY = v2;
+			}
+		}
+		catch (e:Dynamic) {}
+	}
 
 	/** 不参与缩放的相机（触控按键所在的相机）。 */
 	static var exempt:Array<FlxCamera> = [];
@@ -233,7 +274,7 @@ class FakeWindow
 			return;
 		}
 
-		// ③ 位置：默认居中，再叠加脚本给的窗口位移（换算到画面坐标并夹在屏幕内）
+		// ③ 位置：默认居中 + 手动偏移 offsetX/offsetY，再叠加脚本给的窗口位移（换算到画面坐标）
 		if (!hasBase)
 		{
 			hasBase = true;
@@ -241,13 +282,15 @@ class FakeWindow
 			baseY = wantY;
 		}
 
+		loadOffsetFile();
+
 		final kx = FlxG.width / dispW;
 		final ky = FlxG.height / dispH;
 		final boxW = FlxG.width * s;
 		final boxH = FlxG.height * s;
 
-		var ox = (FlxG.width - boxW) * 0.5 + (wantX - baseX) * kx;
-		var oy = (FlxG.height - boxH) * 0.5 + (wantY - baseY) * ky;
+		var ox = (FlxG.width - boxW) * 0.5 + offsetX + (wantX - baseX) * kx;
+		var oy = (FlxG.height - boxH) * 0.5 + offsetY + (wantY - baseY) * ky;
 
 		// 不夹在屏幕内：suki 的 window.hx 本来就要把窗口移出/移入屏幕，
 		// 一旦夹住，脚本的位移演出就被吃掉，表现是「窗口出不了屏幕」。
