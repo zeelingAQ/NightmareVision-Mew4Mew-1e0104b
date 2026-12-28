@@ -63,8 +63,22 @@ class FakeWindow
 		offsetRead = true;
 		try
 		{
-			final path = StorageSystem.getDirectory() + 'window_offset.txt';
-			if (!sys.FileSystem.exists(path)) return;
+			// 两个位置都找：Android/media/<包名>/ 是可见目录（普通文件管理器一眼能看到），
+			// .NightmareVision/ 是 content 所在目录（默认隐藏，老办法用）。
+			final candidates = [
+				StorageSystem.getAssetsDirectory() + 'window_offset.txt',
+				StorageSystem.getDirectory() + 'window_offset.txt'
+			];
+			var path:Null<String> = null;
+			for (c in candidates)
+			{
+				if (sys.FileSystem.exists(c))
+				{
+					path = c;
+					break;
+				}
+			}
+			if (path == null) return;
 			final lines = sys.io.File.getContent(path).split('\n');
 			if (lines.length > 0)
 			{
@@ -275,11 +289,26 @@ class FakeWindow
 		}
 
 		// ③ 位置：默认居中 + 手动偏移 offsetX/offsetY，再叠加脚本给的窗口位移（换算到画面坐标）
+		//
+		// 注意：脚本在同一帧里是「先 setWindowSize、再 setWindowPosition」两次调用，
+		// 尺寸那次 apply 时位置还没上报（wantX/wantY 仍是 0）。如果这时就把基准定成 0，
+		// 紧接着上报的居中坐标（560/180 这种）会被当成位移整块叠上去，窗口右移、被右边切掉，
+		// 表现就是「位置不对、好像被挡住、大小也不对」。所以基准必须等位置真上报过再定。
+		var relX:Float = 0;
+		var relY:Float = 0;
 		if (!hasBase)
 		{
-			hasBase = true;
-			baseX = wantX;
-			baseY = wantY;
+			if (wantX != 0 || wantY != 0)
+			{
+				hasBase = true;
+				baseX = wantX;
+				baseY = wantY;
+			}
+		}
+		else
+		{
+			relX = wantX - baseX;
+			relY = wantY - baseY;
 		}
 
 		loadOffsetFile();
@@ -289,8 +318,8 @@ class FakeWindow
 		final boxW = FlxG.width * s;
 		final boxH = FlxG.height * s;
 
-		var ox = (FlxG.width - boxW) * 0.5 + offsetX + (wantX - baseX) * kx;
-		var oy = (FlxG.height - boxH) * 0.5 + offsetY + (wantY - baseY) * ky;
+		var ox = (FlxG.width - boxW) * 0.5 + offsetX + relX * kx;
+		var oy = (FlxG.height - boxH) * 0.5 + offsetY + relY * ky;
 
 		// 不夹在屏幕内：suki 的 window.hx 本来就要把窗口移出/移入屏幕，
 		// 一旦夹住，脚本的位移演出就被吃掉，表现是「窗口出不了屏幕」。
