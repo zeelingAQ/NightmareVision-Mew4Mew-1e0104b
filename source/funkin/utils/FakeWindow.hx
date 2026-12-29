@@ -108,7 +108,7 @@ class FakeWindow
 	static var currentScale:Float = 1;
 
 	/** 被接管相机原本跟随的对象，退出假窗口时还原。 */
-	static var savedFollow:Map<FlxCamera, FlxObject> = new Map();
+	static var savedFollow:Map<FlxCamera, Dynamic> = new Map();
 
 	/** 待写入的相机 scroll（postUpdate 里才落实，避开 follow 覆盖）。 */
 	static var pendingScrollX:Float = 0;
@@ -398,14 +398,19 @@ class FakeWindow
 
 				// 断开跟随：camGame 跟着 camFollow 每帧重算 scroll，
 				// 我们的取景值会被它盖掉，两套值交替生效 → 画面一抖一抖。
-				@:privateAccess
+				// 用反射取当前跟随目标（不同 flixel 版本字段名不一样），再 follow(null) 断开。
+				final prev:Dynamic = Reflect.field(cam, "followTarget");
+				if (prev == null)
 				{
-					if (cam._follow != null)
-					{
-						savedFollow.set(cam, cam._follow);
-						cam._follow = null;
-					}
+					final alt:Dynamic = Reflect.field(cam, "_follow");
+					if (alt != null)
+						savedFollow.set(cam, alt);
 				}
+				else
+				{
+					savedFollow.set(cam, prev);
+				}
+				cam.follow(null);
 			}
 
 			// 模组自己可能改了 zoom / 尺寸（FNF 的 camZooming 每拍都会改），先还原成「模组想要的值」
@@ -449,10 +454,10 @@ class FakeWindow
 			cam.x = st.baseX;
 			cam.y = st.baseY;
 
-			final f = savedFollow.get(cam);
+			final f:Dynamic = savedFollow.get(cam);
 			if (f != null)
 			{
-				cam.follow(f);
+				cam.follow(cast f);
 				savedFollow.remove(cam);
 			}
 			// 相机 alpha 不恢复：Suki 自己用 camHUD.alpha 做演出，我们覆盖就是全黑
