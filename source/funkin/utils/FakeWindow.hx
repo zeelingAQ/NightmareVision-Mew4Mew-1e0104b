@@ -106,6 +106,22 @@ class FakeWindow
 	/** 上一帧生效的缩放。 */
 	static var currentScale:Float = 1;
 
+	/** 待写入的相机 scroll（postUpdate 里才落实，避开 follow 覆盖）。 */
+	static var pendingScrollX:Float = 0;
+	static var pendingScrollY:Float = 0;
+
+	/** 把待写入的 scroll 落到所有被接管的相机上。 */
+	static function applyPendingScroll():Void
+	{
+		if (state == null || currentScale >= 1) return;
+		for (cam in state.keys())
+		{
+			if (cam == null) continue;
+			cam.scroll.x = pendingScrollX;
+			cam.scroll.y = pendingScrollY;
+		}
+	}
+
 	/** 引擎启动时用的比例模式，模组改掉 scaleMode 后用它还原。 */
 	static var savedScaleMode:BaseScaleMode = null;
 
@@ -183,6 +199,10 @@ class FakeWindow
 
 		// 渲染前再压一次真实窗口尺寸，避免「脚本刚写完就被拿去渲染」那一帧漏出去
 		FlxG.signals.postUpdate.add(forceFullWindow);
+
+		// 相机的 scroll 每帧会被 follow（camGame 跟 camFollow）重算，
+		// 必须在 FlxG.cameras.update() 之后、渲染之前再写一次，否则缩放后的画面不居中。
+		FlxG.signals.postUpdate.add(applyPendingScroll);
 
 		// 出歌/换状态一律还原，避免窗口样子被带回其它界面
 		FlxG.signals.preStateSwitch.add(reset);
@@ -379,20 +399,24 @@ class FakeWindow
 			if (cam.height != st.appliedH) st.baseH = cam.height / st.s;
 
 			final newZ = st.baseZ * s;
-			final newW = Math.round(st.baseW * s);
-			final newH = Math.round(st.baseH * s);
-
 			if (Math.abs(cam.zoom - newZ) > 0.0001) cam.zoom = newZ;
-			if (cam.width != newW) cam.width = newW;
-			if (cam.height != newH) cam.height = newH;
-			if (cam.x != ox) cam.x = ox;
-			if (cam.y != oy) cam.y = oy;
 
+			// 视口宽高与 cam.x/y 一个都不动。
+			// 改 cam.width/height 会让相机的画布和裁剪矩形对不上，
+			// 画面只画得出一部分——「窗口缺了一块」就是这么来的。
+			// 平移改用 scroll：zoom 缩小后世界在屏幕上变小，
+			// scroll 把世界原点挪到窗口左上角 ox/oy 即可，视口保持满屏不会裁。
 			st.s = s;
 			st.appliedZ = newZ;
-			st.appliedW = newW;
-			st.appliedH = newH;
+			st.appliedW = cam.width;
+			st.appliedH = cam.height;
 		}
+
+		// screenX = (worldX - scroll.x) * zoom，要让 worldX=0 正好落在 ox：
+		// scroll.x = -ox / s（y 同理）
+		pendingScrollX = -ox / s;
+		pendingScrollY = -oy / s;
+		applyPendingScroll();
 	}
 
 	static function restoreAllCameras():Void
