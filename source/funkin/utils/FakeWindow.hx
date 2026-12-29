@@ -2,6 +2,7 @@ package funkin.utils;
 
 #if (android || ios)
 import flixel.FlxCamera;
+import flixel.FlxObject;
 import flixel.FlxG;
 import flixel.system.scaleModes.BaseScaleMode;
 
@@ -105,6 +106,9 @@ class FakeWindow
 
 	/** 上一帧生效的缩放。 */
 	static var currentScale:Float = 1;
+
+	/** 被接管相机原本跟随的对象，退出假窗口时还原。 */
+	static var savedFollow:Map<FlxCamera, FlxObject> = new Map();
 
 	/** 待写入的相机 scroll（postUpdate 里才落实，避开 follow 覆盖）。 */
 	static var pendingScrollX:Float = 0;
@@ -391,6 +395,17 @@ class FakeWindow
 					s: 1
 				};
 				state.set(cam, st);
+
+				// 断开跟随：camGame 跟着 camFollow 每帧重算 scroll，
+				// 我们的取景值会被它盖掉，两套值交替生效 → 画面一抖一抖。
+				@:privateAccess
+				{
+					if (cam._follow != null)
+					{
+						savedFollow.set(cam, cam._follow);
+						cam._follow = null;
+					}
+				}
 			}
 
 			// 模组自己可能改了 zoom / 尺寸（FNF 的 camZooming 每拍都会改），先还原成「模组想要的值」
@@ -433,6 +448,13 @@ class FakeWindow
 			cam.height = Math.round(st.baseH);
 			cam.x = st.baseX;
 			cam.y = st.baseY;
+
+			final f = savedFollow.get(cam);
+			if (f != null)
+			{
+				cam.follow(f);
+				savedFollow.remove(cam);
+			}
 			// 相机 alpha 不恢复：Suki 自己用 camHUD.alpha 做演出，我们覆盖就是全黑
 		}
 
