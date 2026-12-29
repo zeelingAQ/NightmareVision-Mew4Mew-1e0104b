@@ -52,6 +52,12 @@ class FakeWindow
 	public static var offsetY:Float = 0;
 
 	/**
+	 * 假窗口整体的额外缩放：1 = 完全按脚本要的尺寸，0.9 = 再缩小 10%，1.1 = 放大。
+	 * 也可以写进 `window_offset.txt` 的第三行（跟上面的 x/y 同一个文件），改文本重启即可生效。
+	 */
+	public static var scaleBias:Float = 0.9;
+
+	/**
 	 * 可选覆盖文件：`<content 根>/window_offset.txt`，第一行 x、第二行 y。
 	 * 存在就覆盖上面两个常量——改完这个文本、重启游戏即可，不用重新打包。
 	 * 举例：第一行写 `120`、第二行写 `-40`，窗口就右移 120、上移 40。
@@ -90,6 +96,11 @@ class FakeWindow
 			{
 				final v2 = Std.parseFloat(StringTools.trim(lines[1]));
 				if (!Math.isNaN(v2)) offsetY = v2;
+			}
+			if (lines.length > 2)
+			{
+				final v3 = Std.parseFloat(StringTools.trim(lines[2]));
+				if (!Math.isNaN(v3) && v3 > 0.05) scaleBias = v3;
 			}
 		}
 		catch (e:Dynamic) {}
@@ -293,14 +304,16 @@ class FakeWindow
 		forceFullWindow();
 		forceRatioScaleMode();
 
-		// ② 缩放：以满屏为 1，手机上下限 0.5（再小就按不到了）
+		// ② 缩放：以满屏为 1，再乘 scaleBias 整体微调，手机上下限 [0.2, 1]
 		if (wantW <= 0) wantW = dispW;
 		if (wantH <= 0) wantH = dispH;
-		var s = Math.min(wantW / dispW, wantH / dispH);
-		if (!Math.isFinite(s)) s = 1;
+		// 先看脚本是不是真的要变小：满屏时一律按 1 处理，只走 restoreAllCameras，
+		// 免得 scaleBias 把正常玩法的画面也缩小。
+		var raw = Math.min(wantW / dispW, wantH / dispH);
+		if (!Math.isFinite(raw)) raw = 1;
+		var s:Float = raw > 0.995 ? 1 : raw * scaleBias;
 		if (s > 1) s = 1;
-		if (s > 0.995) s = 1;
-		if (s < 0.5) s = 0.5;
+		if (s < 0.2) s = 0.2;
 
 		if (s == 1)
 		{
