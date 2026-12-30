@@ -62,12 +62,14 @@ class FakeWindow
 	 * 存在就覆盖上面两个常量——改完这个文本、重启游戏即可，不用重新打包。
 	 * 举例：第一行写 `120`、第二行写 `-40`，窗口就右移 120、上移 40。
 	 */
-	static var offsetRead:Bool = false;
+	static var offsetTick:Int = 0;
 
+	/** 每 30 帧重读一次，改完 window_offset.txt 不必重启游戏（最多半秒生效）。 */
 	static function loadOffsetFile():Void
 	{
-		if (offsetRead) return;
-		offsetRead = true;
+		final due = (offsetTick % 30) == 0;
+		offsetTick++;
+		if (!due) return;
 		try
 		{
 			// 两个位置都找：Android/media/<包名>/ 是可见目录（普通文件管理器一眼能看到），
@@ -100,7 +102,7 @@ class FakeWindow
 			if (lines.length > 2)
 			{
 				final v3 = Std.parseFloat(StringTools.trim(lines[2]));
-				if (!Math.isNaN(v3) && v3 > 0.05) scaleBias = v3;
+				if (!Math.isNaN(v3) && v3 > 0.005) scaleBias = Math.min(v3, 2.0);
 			}
 		}
 		catch (e:Dynamic) {}
@@ -121,9 +123,10 @@ class FakeWindow
 	/** 被接管相机原本跟随的对象，退出假窗口时还原。 */
 	static var savedFollow:Map<FlxCamera, Dynamic> = new Map();
 
-	/** 待写入的相机 scroll（postUpdate 里才落实，避开 follow 覆盖）。 */
+	/** 待写入的相机 scroll / zoom（postUpdate 里才落实，避开 follow 与 camZooming 覆盖）。 */
 	static var pendingScrollX:Float = 0;
 	static var pendingScrollY:Float = 0;
+	static var pendingZoom:Map<FlxCamera, Float> = new Map();
 
 	/** 把待写入的 scroll 落到所有被接管的相机上。 */
 	static function applyPendingScroll():Void
@@ -132,6 +135,8 @@ class FakeWindow
 		for (cam in state.keys())
 		{
 			if (cam == null) continue;
+			final z = pendingZoom.get(cam);
+			if (z != null && z > 0) cam.zoom = z;
 			cam.scroll.x = pendingScrollX;
 			cam.scroll.y = pendingScrollY;
 		}
@@ -304,7 +309,10 @@ class FakeWindow
 		forceFullWindow();
 		forceRatioScaleMode();
 
-		// ② 缩放：以满屏为 1，再乘 scaleBias 整体微调，手机上下限 [0.2, 1]
+		// 偏移与整体缩放都从文件热读，本帧就用最新值
+		loadOffsetFile();
+
+		// ② 缩放：以满屏为 1，再乘 scaleBias 整体微调，手机上下限 [0.1, 1]
 		if (wantW <= 0) wantW = dispW;
 		if (wantH <= 0) wantH = dispH;
 		// 先看脚本是不是真的要变小：满屏时一律按 1 处理，只走 restoreAllCameras，
@@ -313,7 +321,7 @@ class FakeWindow
 		if (!Math.isFinite(raw)) raw = 1;
 		var s:Float = raw > 0.995 ? 1 : raw * scaleBias;
 		if (s > 1) s = 1;
-		if (s < 0.2) s = 0.2;
+		if (s < 0.1) s = 0.1;
 
 		if (s == 1)
 		{
@@ -347,8 +355,6 @@ class FakeWindow
 			relX = wantX - baseX;
 			relY = wantY - baseY;
 		}
-
-		loadOffsetFile();
 
 		final kx = FlxG.width / dispW;
 		final ky = FlxG.height / dispH;
@@ -426,11 +432,9 @@ class FakeWindow
 				cam.follow(null);
 			}
 
-			// 模组自己可能改了 zoom / 尺寸（FNF 的 camZooming 每拍都会改），先还原成「模组想要的值」
-			if (Math.abs(cam.zoom - st.appliedZ) > 0.0001) st.baseZ = cam.zoom / st.s;
-			if (cam.width != st.appliedW) st.baseW = cam.width / st.s;
-			if (cam.height != st.appliedH) st.baseH = cam.height / st.s;
-
+			// 基准必须钉死：PlayState 每帧会把 camGame.zoom 往 defaultCamZoom（≈1）lerp，
+			// 一旦把这当成「模组想要的 zoom」反查进 baseZ，缩放就被每帧抵消掉，
+			// 表现就是「改 scaleBias 完全看不出大小变化，只有位置跟着动」。
 			final newZ = st.baseZ * s;
 			if (Math.abs(cam.zoom - newZ) > 0.0001) cam.zoom = newZ;
 
@@ -439,6 +443,7 @@ class FakeWindow
 			// 画面只画得出一部分——「窗口缺了一块」就是这么来的。
 			// 平移改用 scroll：zoom 缩小后世界在屏幕上变小，
 			// scroll 把世界原点挪到窗口左上角 ox/oy 即可，视口保持满屏不会裁。
+			pendingZoom.set(cam, newZ);
 			st.s = s;
 			st.appliedZ = newZ;
 			st.appliedW = cam.width;
@@ -476,6 +481,7 @@ class FakeWindow
 			// 相机 alpha 不恢复：Suki 自己用 camHUD.alpha 做演出，我们覆盖就是全黑
 		}
 
+		pendingZoom.clear();
 		state.clear();
 		exempt = exempt.filter(cam -> cam != null && FlxG.cameras.list.indexOf(cam) != -1);
 	}
