@@ -62,14 +62,17 @@ class FakeWindow
 	 * 存在就覆盖上面两个常量——改完这个文本、重启游戏即可，不用重新打包。
 	 * 举例：第一行写 `120`、第二行写 `-40`，窗口就右移 120、上移 40。
 	 */
-	static var offsetTick:Int = 0;
+	static var offsetRead:Bool = false;
 
-	/** 每 30 帧重读一次，改完 window_offset.txt 不必重启游戏（最多半秒生效）。 */
+	/**
+	 * 只在第一次进假窗口时读一次。
+	 * 不要做成周期性重读：/storage/emulated/0 走 FUSE，同步读文件会卡掉一帧，
+	 * 表现就是画面每隔固定间隔抖一下。改完文件请重进歌曲或重启游戏。
+	 */
 	static function loadOffsetFile():Void
 	{
-		final due = (offsetTick % 30) == 0;
-		offsetTick++;
-		if (!due) return;
+		if (offsetRead) return;
+		offsetRead = true;
 		try
 		{
 			// 两个位置都找：Android/media/<包名>/ 是可见目录（普通文件管理器一眼能看到），
@@ -136,7 +139,7 @@ class FakeWindow
 		{
 			if (cam == null) continue;
 			final z = pendingZoom.get(cam);
-			if (z != null && z > 0) cam.zoom = z;
+			if (z != null && z > 0 && Math.abs(cam.zoom - z) > 0.0001) cam.zoom = z;
 			cam.scroll.x = pendingScrollX;
 			cam.scroll.y = pendingScrollY;
 		}
