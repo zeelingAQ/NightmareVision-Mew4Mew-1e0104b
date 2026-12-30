@@ -620,8 +620,10 @@ class PlayState extends MusicBeatState
 		practiceMode = ClientPrefs.getGameplaySetting('practice', false);
 		cpuControlled = ClientPrefs.getGameplaySetting('botplay', false);
 		
-		camGame = new FunkinCamera();
-		camHUD = new FunkinCamera();
+		// 内容层和 HUD 层用 WindowCamera：假窗口直接把取景写进相机自身 update，
+		// 不再和 PlayState 的 zoom lerp / scroll bind 抢同一组值（这是「一抖一抖」的根因）。
+		camGame = new funkin.utils.WindowCamera();
+		camHUD = new funkin.utils.WindowCamera();
 		camOther = new FunkinCamera();
 		
 		camHUD.bgColor = 0x0;

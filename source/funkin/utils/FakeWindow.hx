@@ -141,6 +141,8 @@ class FakeWindow
 		for (cam in state.keys())
 		{
 			if (cam == null) continue;
+			// WindowCamera 在它自己的 update() 里接管取景，这里再写一遍就是两套值打架
+			if (Std.isOfType(cam, WindowCamera)) continue;
 			final z = pendingZoom.get(cam);
 			if (z != null && z > 0 && Math.abs(cam.zoom - z) > 0.005) cam.zoom = z;
 			cam.scroll.x = pendingScrollX;
@@ -421,9 +423,22 @@ class FakeWindow
 					appliedH: cam.height,
 					appliedZ: cam.zoom,
 					baseA: cam.alpha,
-					s: 1
+					s: 1,
+					minX: cam.minScrollX,
+					maxX: cam.maxScrollX,
+					minY: cam.minScrollY,
+					maxY: cam.maxScrollY
 				};
 				state.set(cam, st);
+
+				// 解锁 scroll 边界。
+				// FlxCamera.update() 每帧无条件跑 updateScroll() → bindScrollPos(scroll)，
+				// 一旦脚本/模组给相机设过 setScrollBounds（Psych 里很常见，镜头锁在舞台内），
+				// 假窗口算出来的 scroll（-ox/s，量级能到几千）会被每帧夹回边界内，
+				// 表现就是「窗口缩了但画面没挪到中间 / 只缩了一半就贴边」。
+				// 这里在接管期间清空四处边界，退出时按原样还原。
+				if (cam.minScrollX != null || cam.maxScrollX != null || cam.minScrollY != null || cam.maxScrollY != null)
+					cam.setScrollBounds(null, null, null, null);
 
 				// 断开跟随：camGame 跟着 camFollow 每帧重算 scroll，
 				// 我们的取景值会被它盖掉，两套值交替生效 → 画面一抖一抖。
@@ -453,6 +468,25 @@ class FakeWindow
 			// 一旦把这当成「模组想要的 zoom」反查进 baseZ，缩放就被每帧抵消掉，
 			// 表现就是「改 scaleBias 完全看不出大小变化，只有位置跟着动」。
 			final newZ = st.baseZ * s;
+
+			// 内容相机（WindowCamera）把取景直接交给相机自身 update()：
+			// 它每帧先写 zoom/scroll 再渲染，不存在「PlayState 写一次、我们抢回一次」的交替。
+			// scroll.x = -ox/s 让世界原点正好落在窗口左上角 (ox, oy)。
+			if (Std.isOfType(cam, WindowCamera))
+			{
+				final wc:WindowCamera = cast cam;
+				wc.fwActive = true;
+				wc.fwZoom = newZ;
+				wc.fwScrollX = -ox / s;
+				wc.fwScrollY = -oy / s;
+				st.s = s;
+				st.appliedZ = newZ;
+				st.appliedW = cam.width;
+				st.appliedH = cam.height;
+				continue;
+			}
+
+			// 其它相机（模组自己 new 的）仍走「宁可保守」的旧路径。
 			// 只在真的有差别时写：每写一次都会走 set_zoom → setScale → cameraResized，
 			// 每帧写就是每帧重建相机，画面会抖。
 			if (Math.abs(cam.zoom - newZ) > 0.005) cam.zoom = newZ;
@@ -488,11 +522,21 @@ class FakeWindow
 			final st = state.get(cam);
 			if (cam == null || st == null) continue;
 
+			if (Std.isOfType(cam, WindowCamera))
+			{
+				final wc:WindowCamera = cast cam;
+				wc.fwActive = false;
+				wc.fwZoom = 0;
+			}
+
 			cam.zoom = st.baseZ;
 			cam.width = Math.round(st.baseW);
 			cam.height = Math.round(st.baseH);
 			cam.x = st.baseX;
 			cam.y = st.baseY;
+
+			if (st.minX != null || st.maxX != null || st.minY != null || st.maxY != null)
+				cam.setScrollBounds(st.minX, st.maxX, st.minY, st.maxY);
 
 			final f:Dynamic = savedFollow.get(cam);
 			if (f != null)
@@ -527,5 +571,9 @@ private typedef CamState =
 	var appliedZ:Float;
 	var baseA:Float;
 	var s:Float;
+	var minX:Null<Float>;
+	var maxX:Null<Float>;
+	var minY:Null<Float>;
+	var maxY:Null<Float>;
 }
 #end
