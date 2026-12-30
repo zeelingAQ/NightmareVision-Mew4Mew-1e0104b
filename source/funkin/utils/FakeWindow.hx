@@ -142,7 +142,7 @@ class FakeWindow
 		{
 			if (cam == null) continue;
 			final z = pendingZoom.get(cam);
-			if (z != null && z > 0 && Math.abs(cam.zoom - z) > 0.01) cam.zoom = z;
+			if (z != null && z > 0 && Math.abs(cam.zoom - z) > 0.005) cam.zoom = z;
 			cam.scroll.x = pendingScrollX;
 			cam.scroll.y = pendingScrollY;
 		}
@@ -328,6 +328,10 @@ class FakeWindow
 		var s:Float = raw > 0.995 ? 1 : raw * scaleBias;
 		if (s > 1) s = 1;
 		if (s < 0.1) s = 0.1;
+		// 量化到 1% 台阶。suki 的窗口尺寸是每帧缓动的，s 连续微变会让
+		// zoom 和 scroll 补偿每帧重算（每写一次 zoom 都会触发相机 setScale），
+		// 画面上就是轻微的浮/抖。量化后同一档内 zoom 完全不动。
+		s = Math.round(s * 100) / 100;
 
 		if (s == 1)
 		{
@@ -451,7 +455,7 @@ class FakeWindow
 			final newZ = st.baseZ * s;
 			// 只在真的有差别时写：每写一次都会走 set_zoom → setScale → cameraResized，
 			// 每帧写就是每帧重建相机，画面会抖。
-			if (Math.abs(cam.zoom - newZ) > 0.01) cam.zoom = newZ;
+			if (Math.abs(cam.zoom - newZ) > 0.005) cam.zoom = newZ;
 
 			// 视口宽高与 cam.x/y 一个都不动。
 			// 改 cam.width/height 会让相机的画布和裁剪矩形对不上，
