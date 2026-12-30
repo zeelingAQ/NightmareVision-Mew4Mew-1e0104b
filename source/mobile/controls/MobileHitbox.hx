@@ -155,9 +155,64 @@ class MobileHitbox extends TouchInputManager
 		return hint;
 	}
 	
+	/** 命中区原始（满屏）几何快照，假窗口生效时按窗口矩形等比映射。 */
+	private var _origRects:Array<Array<Float>> = null;
+	private var _lastActive:Bool = false;
+	private var _lastX:Float = -99999;
+	private var _lastY:Float = -99999;
+	private var _lastW:Float = -99999;
+	private var _lastH:Float = -99999;
+
+	/**
+	 * 假窗口把画面等比缩到中间时，箭头（画在 camHUD 上）会跟着缩到窗口里，
+	 * 但这里的命中区是按满屏四等分算的 —— 手指按的地方和看到的箭头就分离了。
+	 * 所以窗口生效期间，把每个按钮的矩形按窗口矩形等比映射过去：
+	 *   屏幕 x = winX + 原始x * (winW / FlxG.width)
+	 * 窗口外不再响应（和「箭头只在窗口里」一致）。
+	 */
+	private function syncToFakeWindow():Void
+	{
+		if (buttons.length == 0) return;
+
+		if (_origRects == null)
+		{
+			_origRects = [];
+			for (btn in buttons) _origRects.push([btn.x, btn.y, btn.width, btn.height]);
+		}
+
+		final active:Bool = funkin.utils.FakeWindow.windowActive;
+		final wx:Float = active ? funkin.utils.FakeWindow.winX : 0;
+		final wy:Float = active ? funkin.utils.FakeWindow.winY : 0;
+		final ww:Float = active ? funkin.utils.FakeWindow.winW : FlxG.width;
+		final wh:Float = active ? funkin.utils.FakeWindow.winH : FlxG.height;
+
+		if (active == _lastActive && wx == _lastX && wy == _lastY && ww == _lastW && wh == _lastH) return;
+
+		_lastActive = active;
+		_lastX = wx;
+		_lastY = wy;
+		_lastW = ww;
+		_lastH = wh;
+
+		final sx = (FlxG.width > 0) ? ww / FlxG.width : 1;
+		final sy = (FlxG.height > 0) ? wh / FlxG.height : 1;
+
+		for (i in 0...buttons.length)
+		{
+			final o = _origRects[i];
+			if (o == null) continue;
+			final btn = buttons[i];
+			btn.x = wx + o[0] * sx;
+			btn.y = wy + o[1] * sy;
+			btn.width = o[2] * sx;
+			btn.height = o[3] * sy;
+		}
+	}
+
 	override public function update(elapsed:Float):Void
 	{
 		super.update(elapsed);
+		syncToFakeWindow();
 		MobileUtil.setControlsState(this, buttons);
 	}
 

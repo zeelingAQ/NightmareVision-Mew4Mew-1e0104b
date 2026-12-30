@@ -146,10 +146,10 @@ class FakeWindow
 			final z = pendingZoom.get(cam);
 			if (z != null && z > 0 && Math.abs(cam.zoom - z) > 0.002) cam.zoom = z;
 			final st2 = state.get(cam);
-			if (st2 != null)
+			if (st2 != null && cam.zoom != 0)
 			{
-				cam.scroll.x = st2.scrollX;
-				cam.scroll.y = st2.scrollY;
+				cam.scroll.x = -st2.ox / cam.zoom;
+				cam.scroll.y = -st2.oy / cam.zoom;
 			}
 		}
 	}
@@ -289,6 +289,11 @@ class FakeWindow
 		wantY = 0;
 		hasBase = false;
 		externalWindowScript = false;
+		windowActive = false;
+		winX = 0;
+		winY = 0;
+		winW = 0;
+		winH = 0;
 
 		forceRatioScaleMode();
 		forceFullWindow();
@@ -340,6 +345,8 @@ class FakeWindow
 		// 写入阈值收窄到 0.002 以免每帧都触发相机 setScale。
 		if (s >= 0.999) s = 1;
 
+		windowActive = false;
+
 		if (s == 1)
 		{
 			if (currentScale != 1)
@@ -385,10 +392,24 @@ class FakeWindow
 		// 一旦夹住，脚本的位移演出就被吃掉，表现是「窗口出不了屏幕」。
 		// 只有完全离开可视区时才仍然画黑底，不会露残影。
 
+		windowActive = true;
+		winX = ox;
+		winY = oy;
+		winW = FlxG.width * s;
+		winH = FlxG.height * s;
+
 		ensureBackdrop();
 		applyToCameras(s, ox, oy);
 		currentScale = s;
 	}
+
+	/** 假窗口当前是否生效（触控命中区要跟着窗口矩形走，否则看到的箭头和能按的地方对不上）。 */
+	public static var windowActive:Bool = false;
+	/** 窗口矩形（FlxG.width/height 逻辑坐标，假窗口未生效时等于全屏）。 */
+	public static var winX:Float = 0;
+	public static var winY:Float = 0;
+	public static var winW:Float = 0;
+	public static var winH:Float = 0;
 
 	static function ensureBackdrop():Void
 	{
@@ -433,8 +454,8 @@ class FakeWindow
 					maxX: cam.maxScrollX,
 					minY: cam.minScrollY,
 					maxY: cam.maxScrollY,
-					scrollX: 0,
-					scrollY: 0
+					ox: 0,
+					oy: 0
 				};
 				state.set(cam, st);
 
@@ -482,9 +503,10 @@ class FakeWindow
 			// camGame 的世界原点会落在 ox*baseZ 而不是 ox，
 			// 屏幕位置 = (world + ox/s) * baseZ * s = world*baseZ*s + ox*baseZ，
 			// 也就是整层内容相对窗口左上角缩了 baseZ 倍 —— 背景、人物、HUD 各偏各的，
-			// 看起来就是「分成三层没对齐」。按各自 newZ 反算后，每层的世界原点都精确落在 (ox, oy)。
-			st.scrollX = -ox / newZ;
-			st.scrollY = -oy / newZ;
+			// 看起来就是「分成三层没对齐」。改成把窗口左上角交给相机、由它按自己当前 zoom 反算，
+			// 每层的世界原点就都精确落在 (ox, oy)。
+			st.ox = ox;
+			st.oy = oy;
 
 			// 内容相机（WindowCamera）把取景直接交给相机自身 update()：
 			// 它每帧先写 zoom/scroll 再渲染，不存在「PlayState 写一次、我们抢回一次」的交替。
@@ -496,8 +518,11 @@ class FakeWindow
 				wc.fwZoom = newZ;
 				// PlayState 的 zoom lerp 靶子同步成我们的值，别让它在我们不接管时往回拉
 				if (cam == FlxG.camera && FlxG.state != null) Reflect.setField(FlxG.state, "defaultCamZoom", newZ);
-				wc.fwScrollX = st.scrollX;
-				wc.fwScrollY = st.scrollY;
+				wc.fwOx = ox;
+				wc.fwOy = oy;
+				// HUD 层单独走相机坐标平移（元素是 scrollFactor=0），否则整层不跟着窗口走
+				final hudRef:Dynamic = (FlxG.state != null) ? Reflect.field(FlxG.state, "camHUD") : null;
+				wc.fwUseCamXY = (hudRef != null && cam == hudRef);
 				st.s = s;
 				st.appliedZ = newZ;
 				st.appliedW = cam.width;
@@ -590,8 +615,8 @@ private typedef CamState =
 	var maxX:Null<Float>;
 	var minY:Null<Float>;
 	var maxY:Null<Float>;
-	/** 这台相机自己的取景 scroll（= -窗口左上角 / 它自己的有效 zoom）。 */
-	var scrollX:Float;
-	var scrollY:Float;
+	/** 窗口左上角的屏幕位置（这台相机按自己的 zoom 反算 scroll 用）。 */
+	var ox:Float;
+	var oy:Float;
 }
 #end
