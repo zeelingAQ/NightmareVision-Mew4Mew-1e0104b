@@ -144,9 +144,13 @@ class FakeWindow
 			// WindowCamera 在它自己的 update() 里接管取景，这里再写一遍就是两套值打架
 			if (Std.isOfType(cam, WindowCamera)) continue;
 			final z = pendingZoom.get(cam);
-			if (z != null && z > 0 && Math.abs(cam.zoom - z) > 0.005) cam.zoom = z;
-			cam.scroll.x = pendingScrollX;
-			cam.scroll.y = pendingScrollY;
+			if (z != null && z > 0 && Math.abs(cam.zoom - z) > 0.002) cam.zoom = z;
+			final st2 = state.get(cam);
+			if (st2 != null)
+			{
+				cam.scroll.x = st2.scrollX;
+				cam.scroll.y = st2.scrollY;
+			}
 		}
 	}
 
@@ -330,10 +334,11 @@ class FakeWindow
 		var s:Float = raw > 0.995 ? 1 : raw * scaleBias;
 		if (s > 1) s = 1;
 		if (s < 0.1) s = 0.1;
-		// 量化到 1% 台阶。suki 的窗口尺寸是每帧缓动的，s 连续微变会让
-		// zoom 和 scroll 补偿每帧重算（每写一次 zoom 都会触发相机 setScale），
-		// 画面上就是轻微的浮/抖。量化后同一档内 zoom 完全不动。
-		s = Math.round(s * 100) / 100;
+		// 不再量化成 1% 台阶：suki 的 window.hx 是把窗口尺寸按指数缓动逼近目标的，
+		// 量化会让它在 0.3 秒里跨几十档，每跨一档画面整体跳一次 —— 这就是「还在抖」。
+		// 现在让 s 连续跟随（和桌面端窗口真的在变小时的表现一致），
+		// 写入阈值收窄到 0.002 以免每帧都触发相机 setScale。
+		if (s >= 0.999) s = 1;
 
 		if (s == 1)
 		{
@@ -427,7 +432,9 @@ class FakeWindow
 					minX: cam.minScrollX,
 					maxX: cam.maxScrollX,
 					minY: cam.minScrollY,
-					maxY: cam.maxScrollY
+					maxY: cam.maxScrollY,
+					scrollX: 0,
+					scrollY: 0
 				};
 				state.set(cam, st);
 
@@ -469,16 +476,28 @@ class FakeWindow
 			// 表现就是「改 scaleBias 完全看不出大小变化，只有位置跟着动」。
 			final newZ = st.baseZ * s;
 
+			// 每台相机用「自己的有效缩放」反算 scroll，不能所有相机共用一个 -ox/s。
+			// 原因：camGame 的 zoom 是歌里定的 defaultCamZoom（常见 0.9~1.0），
+			// camHUD 的是 1，两者跨距不同。共用 -ox/s 时，
+			// camGame 的世界原点会落在 ox*baseZ 而不是 ox，
+			// 屏幕位置 = (world + ox/s) * baseZ * s = world*baseZ*s + ox*baseZ，
+			// 也就是整层内容相对窗口左上角缩了 baseZ 倍 —— 背景、人物、HUD 各偏各的，
+			// 看起来就是「分成三层没对齐」。按各自 newZ 反算后，每层的世界原点都精确落在 (ox, oy)。
+			st.scrollX = -ox / newZ;
+			st.scrollY = -oy / newZ;
+
 			// 内容相机（WindowCamera）把取景直接交给相机自身 update()：
 			// 它每帧先写 zoom/scroll 再渲染，不存在「PlayState 写一次、我们抢回一次」的交替。
-			// scroll.x = -ox/s 让世界原点正好落在窗口左上角 (ox, oy)。
+			// scroll.x = -ox/newZ 让世界原点正好落在窗口左上角 (ox, oy)。
 			if (Std.isOfType(cam, WindowCamera))
 			{
 				final wc:WindowCamera = cast cam;
 				wc.fwActive = true;
 				wc.fwZoom = newZ;
-				wc.fwScrollX = -ox / s;
-				wc.fwScrollY = -oy / s;
+				// PlayState 的 zoom lerp 靶子同步成我们的值，别让它在我们不接管时往回拉
+				if (cam == FlxG.camera && FlxG.state != null) Reflect.setField(FlxG.state, "defaultCamZoom", newZ);
+				wc.fwScrollX = st.scrollX;
+				wc.fwScrollY = st.scrollY;
 				st.s = s;
 				st.appliedZ = newZ;
 				st.appliedW = cam.width;
@@ -489,7 +508,7 @@ class FakeWindow
 			// 其它相机（模组自己 new 的）仍走「宁可保守」的旧路径。
 			// 只在真的有差别时写：每写一次都会走 set_zoom → setScale → cameraResized，
 			// 每帧写就是每帧重建相机，画面会抖。
-			if (Math.abs(cam.zoom - newZ) > 0.005) cam.zoom = newZ;
+			if (Math.abs(cam.zoom - newZ) > 0.002) cam.zoom = newZ;
 
 			// 视口宽高与 cam.x/y 一个都不动。
 			// 改 cam.width/height 会让相机的画布和裁剪矩形对不上，
@@ -506,10 +525,6 @@ class FakeWindow
 			st.appliedH = cam.height;
 		}
 
-		// screenX = (worldX - scroll.x) * zoom，要让 worldX=0 正好落在 ox：
-		// scroll.x = -ox / s（y 同理）
-		pendingScrollX = -ox / s;
-		pendingScrollY = -oy / s;
 		applyPendingScroll();
 	}
 
@@ -575,5 +590,8 @@ private typedef CamState =
 	var maxX:Null<Float>;
 	var minY:Null<Float>;
 	var maxY:Null<Float>;
+	/** 这台相机自己的取景 scroll（= -窗口左上角 / 它自己的有效 zoom）。 */
+	var scrollX:Float;
+	var scrollY:Float;
 }
 #end

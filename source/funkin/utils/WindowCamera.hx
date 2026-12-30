@@ -40,7 +40,7 @@ class WindowCamera extends FunkinCamera
 		}
 
 		// 接管：先定缩放（只在真的变了才写，避免每帧触发 setScale），再定取景。
-		if (fwZoom > 0 && Math.abs(zoom - fwZoom) > 0.0001) zoom = fwZoom;
+		if (fwZoom > 0 && Math.abs(zoom - fwZoom) > 0.002) zoom = fwZoom;
 		scroll.set(fwScrollX, fwScrollY);
 
 		// 特效照旧更新，但不再走父类的 follow / updateScroll，
