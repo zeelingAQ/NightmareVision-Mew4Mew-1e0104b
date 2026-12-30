@@ -126,6 +126,9 @@ class FakeWindow
 	/** 被接管相机原本跟随的对象，退出假窗口时还原。 */
 	static var savedFollow:Map<FlxCamera, Dynamic> = new Map();
 
+	/** 进假窗口前的 camZooming 开关，退出时还原。 */
+	static var savedCamZooming:Dynamic = null;
+
 	/** 待写入的相机 scroll / zoom（postUpdate 里才落实，避开 follow 与 camZooming 覆盖）。 */
 	static var pendingScrollX:Float = 0;
 	static var pendingScrollY:Float = 0;
@@ -139,7 +142,7 @@ class FakeWindow
 		{
 			if (cam == null) continue;
 			final z = pendingZoom.get(cam);
-			if (z != null && z > 0 && Math.abs(cam.zoom - z) > 0.0001) cam.zoom = z;
+			if (z != null && z > 0 && Math.abs(cam.zoom - z) > 0.01) cam.zoom = z;
 			cam.scroll.x = pendingScrollX;
 			cam.scroll.y = pendingScrollY;
 		}
@@ -421,31 +424,43 @@ class FakeWindow
 				// 断开跟随：camGame 跟着 camFollow 每帧重算 scroll，
 				// 我们的取景值会被它盖掉，两套值交替生效 → 画面一抖一抖。
 				// 用反射取当前跟随目标（不同 flixel 版本字段名不一样），再 follow(null) 断开。
-				final prev:Dynamic = Reflect.field(cam, "followTarget");
-				if (prev == null)
-				{
-					final alt:Dynamic = Reflect.field(cam, "_follow");
-					if (alt != null)
-						savedFollow.set(cam, alt);
-				}
-				else
-				{
-					savedFollow.set(cam, prev);
-				}
+				// FlxCamera.follow() 内部就一行 this.target = target，字段名是 target（public）。
+				final prev = cam.target;
+				if (prev != null) savedFollow.set(cam, prev);
 				cam.follow(null);
+
+				// camGame 的 zoom 每帧被 PlayState 的 camZooming 往 defaultCamZoom 拉，
+				// 我们写回一次它就改回去，反复触发 set_zoom → setScale → cameraResized 事件，
+				// 每帧重建一遍相机的裁剪/内部精灵位置，画面就一抖一抖。
+				// 做法：窗口期间关掉 camZooming，并让 defaultCamZoom 等于我们的缩放，
+				// lerp 的目标和当前值一致，zoom 就稳定不动，只写一次。
+				if (cam == FlxG.camera && FlxG.state != null)
+				{
+					final cz:Dynamic = Reflect.field(FlxG.state, "camZooming");
+					if (cz != null)
+					{
+						savedCamZooming = cz;
+						Reflect.setField(FlxG.state, "camZooming", false);
+					}
+				}
 			}
 
 			// 基准必须钉死：PlayState 每帧会把 camGame.zoom 往 defaultCamZoom（≈1）lerp，
 			// 一旦把这当成「模组想要的 zoom」反查进 baseZ，缩放就被每帧抵消掉，
 			// 表现就是「改 scaleBias 完全看不出大小变化，只有位置跟着动」。
 			final newZ = st.baseZ * s;
-			if (Math.abs(cam.zoom - newZ) > 0.0001) cam.zoom = newZ;
+			// 只在真的有差别时写：每写一次都会走 set_zoom → setScale → cameraResized，
+			// 每帧写就是每帧重建相机，画面会抖。
+			if (Math.abs(cam.zoom - newZ) > 0.01) cam.zoom = newZ;
 
 			// 视口宽高与 cam.x/y 一个都不动。
 			// 改 cam.width/height 会让相机的画布和裁剪矩形对不上，
 			// 画面只画得出一部分——「窗口缺了一块」就是这么来的。
 			// 平移改用 scroll：zoom 缩小后世界在屏幕上变小，
 			// scroll 把世界原点挪到窗口左上角 ox/oy 即可，视口保持满屏不会裁。
+			// 让 PlayState 的 zoom lerp 目标也等于我们的值（靶子就是我们的值，就不再往回拉）
+			if (cam == FlxG.camera && FlxG.state != null) Reflect.setField(FlxG.state, "defaultCamZoom", newZ);
+
 			pendingZoom.set(cam, newZ);
 			st.s = s;
 			st.appliedZ = newZ;
@@ -486,6 +501,12 @@ class FakeWindow
 
 		pendingZoom.clear();
 		state.clear();
+
+		if (savedCamZooming != null && FlxG.state != null)
+		{
+			Reflect.setField(FlxG.state, "camZooming", savedCamZooming);
+			savedCamZooming = null;
+		}
 		exempt = exempt.filter(cam -> cam != null && FlxG.cameras.list.indexOf(cam) != -1);
 	}
 }
