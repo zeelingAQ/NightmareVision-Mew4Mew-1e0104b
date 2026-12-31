@@ -72,20 +72,17 @@ class WindowCamera extends FunkinCamera
 		// 0.6% 的档差肉眼看不出跳，但 setScale 次数少一大截。
 		if (fwZoom > 0 && Math.abs(zoom - fwZoom) > 0.004) zoom = fwZoom;
 
-		if (fwUseCamXY)
-		{
-			// scrollFactor = 0 的层（HUD/箭头）：scroll 无效，用相机位置补位移。
-			// 居中仍由 zoom 的「以中心缩放」负责，这里只加演出位移。
-			if (Math.abs(x - fwShiftX) > 0.01) x = fwShiftX;
-			if (Math.abs(y - fwShiftY) > 0.01) y = fwShiftY;
-			if (scroll.x != 0 || scroll.y != 0) scroll.set(0, 0);
-		}
-		else
-		{
-			// scrollFactor = 1 的层：屏幕位移 = -scroll * zoom，所以 scroll = -位移 / zoom。
-			// 用这一帧实际生效的 zoom 反算，缩放过程中位移与缩放严格同步。
-			scroll.set(-fwShiftX / zoom, -fwShiftY / zoom);
-		}
+		// 接管期间只写 zoom，**不碰 scroll、不碰 x/y**。
+		//
+		// 这是整套假窗口的关键：flixel 的 zoom 是「以相机中心缩放」——
+		// updateInternalSpritePositions 里 canvas.x = -0.5*width*(scaleX-initialZoom)*scale，
+		// zoom 一变小，画面自己就已经在屏幕正中央缩到 s 倍了，居中不需要任何平移。
+		// 之前每一版都在这里补一次「窗口左上角」的平移，等于把已经居中的画面再推走一段，
+		// s 一变偏移量就跟着变，所以怎么调都是「偏」和「漂」。
+		//
+		// scroll 保持相机原来的值（camFollow 决定的世界中心），内容缩小时看到的仍是同一个
+		// 世界中心，人物不会漂；HUD 的元素是 scrollFactor = 0，不吃 scroll，跟着 zoom 一起
+		// 以中心缩小，也就自动和内容对齐了。
 
 		// 特效照旧更新，但不再走父类的 follow / updateScroll，
 		// 否则 bindScrollPos 会把我们刚写的 scroll 按 bounds 夹回去。

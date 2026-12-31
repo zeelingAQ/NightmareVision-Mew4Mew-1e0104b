@@ -145,13 +145,8 @@ class FakeWindow
 			if (Std.isOfType(cam, WindowCamera)) continue;
 			final z = pendingZoom.get(cam);
 			if (z != null && z > 0 && Math.abs(cam.zoom - z) > 0.002) cam.zoom = z;
-			final st2 = state.get(cam);
-			if (st2 != null && cam.zoom != 0)
-			{
-				// st.ox 已经是「相对居中」的位移量，居中本身由 zoom 的中心缩放负责
-				cam.scroll.x = -st2.ox / cam.zoom;
-				cam.scroll.y = -st2.oy / cam.zoom;
-			}
+			// 不再动 scroll：zoom 是以相机中心缩放的，居中不需要平移，
+			// 写 scroll 只会把这个相机原本的取景世界中心挪走，画面反而偏。
 		}
 	}
 
@@ -397,8 +392,11 @@ class FakeWindow
 		// 只有完全离开可视区时才仍然画黑底，不会露残影。
 
 		windowActive = true;
-		winX = ox;
-		winY = oy;
+		// 窗口矩形=屏幕正中的 s 倍矩形。这不是近似：flixel 的 zoom 是「以相机中心缩放」
+		// （updateInternalSpritePositions: canvas.x = -0.5*width*(scaleX-initialZoom)），
+		// 所以 zoom=s 时画面本来就落在正中、边长 s 倍。命中区必须按同一个矩形走。
+		winX = (FlxG.width - FlxG.width * s) * 0.5;
+		winY = (FlxG.height - FlxG.height * s) * 0.5;
 		winW = FlxG.width * s;
 		winH = FlxG.height * s;
 
@@ -521,8 +519,12 @@ class FakeWindow
 			// 也就是整层内容相对窗口左上角缩了 baseZ 倍 —— 背景、人物、HUD 各偏各的，
 			// 看起来就是「分成三层没对齐」。改成把窗口左上角交给相机、由它按自己当前 zoom 反算，
 			// 每层的世界原点就都精确落在 (ox, oy)。
-			st.ox = ox - (FlxG.width - FlxG.width * s) * 0.5;
-			st.oy = oy - (FlxG.height - FlxG.height * s) * 0.5;
+			// 位移一律为 0，窗口居中。
+			// 脚本给的 ox/oy 是桌面像素（窗口左上角），手机屏宽根本不是一个量级，
+			// 拿它当平移量补下去就是「内容被推出屏幕」——整屏黑、只留右边一条窄带就是这么来的。
+			// 而 zoom 本身已经以中心缩放，居中不需要任何平移。
+			st.ox = 0;
+			st.oy = 0;
 
 			// 内容相机（WindowCamera）把取景直接交给相机自身 update()：
 			// 它每帧先写 zoom/scroll 再渲染，不存在「PlayState 写一次、我们抢回一次」的交替。
@@ -534,8 +536,9 @@ class FakeWindow
 				wc.fwZoom = newZ;
 				// PlayState 的 zoom lerp 靶子同步成我们的值，别让它在我们不接管时往回拉
 				if (cam == FlxG.camera && FlxG.state != null) Reflect.setField(FlxG.state, "defaultCamZoom", newZ);
-				wc.fwShiftX = st.ox;
-				wc.fwShiftY = st.oy;
+				// 不传位移：WindowCamera 接管期间只写 zoom，scroll / x / y 一个都不碰。
+				wc.fwShiftX = 0;
+				wc.fwShiftY = 0;
 				// HUD 层单独走相机坐标平移（元素是 scrollFactor=0），否则整层不跟着窗口走。
 				// 引用缓存起来：每帧对每台相机做一次 Reflect.field 在手机上不便宜。
 				if (hudCam == null || FlxG.cameras.list.indexOf(hudCam) == -1)

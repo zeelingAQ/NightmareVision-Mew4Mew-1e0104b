@@ -262,8 +262,10 @@ class MobileKeyBridge
 		var input:Dynamic = @:privateAccess FlxG.keys._keyListMap.get(code);
 		if (input == null) return;
 
+		// 只调官方的 press()。原来跟了一句 `input.last = input.current;`，
+		// 那是想把状态压成「只占一帧」，实际上把 last 也改成了 PRESSED，
+		// justPressed 反而永远是 false —— 桥记住了键、界面却收不到按下，就是「按了没反应」。
 		input.press();
-		input.last = input.current;
 	}
 
 	/** 同理：release() 之后把 last 同步成 JUST_RELEASED，justReleased 也只占 1 帧。 */
@@ -273,7 +275,6 @@ class MobileKeyBridge
 		if (input == null) return;
 
 		input.release();
-		input.last = input.current;
 	}
 }
 #end
