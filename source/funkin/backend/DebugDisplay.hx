@@ -207,6 +207,22 @@ class DebugDisplay extends Sprite
 
         #if mobile
 		str += ' • Arch: ${get_arch()}';
+		// 触摸诊断（临时）：T 是这一帧引擎拿到的触摸数，@后面是最后一只手指的屏幕坐标；
+		// K 是按键桥当前按住的键。手指按下去 T 还是 0 = 触摸没进引擎；
+		// T 变成 1 但 K 还是 - = 触摸进来了、按键桥没命中到按钮。
+		{
+			var tl = FlxG.touches.list;
+			if (tl != null && tl.length > 0)
+			{
+				var t = tl[tl.length - 1];
+				str += ' • T:${tl.length}@${Std.int(t.screenX)},${Std.int(t.screenY)}';
+			}
+			else
+			{
+				str += ' • T:0';
+			}
+			str += ' • K:${mobile.MobileKeyBridge.debugHeld()}';
+		}
 		#end
 		
 		if (displayType == FpsDisplayMode.ADVANCED)

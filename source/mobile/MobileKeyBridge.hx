@@ -240,6 +240,23 @@ class MobileKeyBridge
 	 * 这里 press 之后把 `last` 同步成 JUST_PRESSED，等于替它提前走过那一帧，
 	 * 于是 justPressed 精确只占 1 帧。
 	 */
+	/** 诊断用：当前桥按住了哪些键（没有就是 `-`）。 */
+	public static function debugHeld():String
+	{
+		if (held == null) return '-';
+		var out:String = '';
+		var n:Int = 0;
+		for (k in held.keys())
+		{
+			if (held.get(k) == true)
+			{
+				out += (n > 0 ? ',' : '') + Std.string(cast(k, FlxKey));
+				n++;
+			}
+		}
+		return n == 0 ? '-' : out;
+	}
+
 	static function pressKey(code:Int):Void
 	{
 		var input:Dynamic = @:privateAccess FlxG.keys._keyListMap.get(code);
