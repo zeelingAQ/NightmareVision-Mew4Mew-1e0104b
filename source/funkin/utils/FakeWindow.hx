@@ -355,9 +355,9 @@ class FakeWindow
 				restoreAllCameras();
 				currentScale = 1;
 			}
-			// 窗口收起后把黑底相机也摘掉：留着就是每帧多一次全屏清屏
-			if (backdrop != null && FlxG.cameras.list.indexOf(backdrop) != -1)
-				FlxG.cameras.remove(backdrop);
+			// 注意：不要在这里 remove backdrop。suki 的窗口尺寸是缓动逼近目标的，
+			// s 会在 0.999 上下反复跳，每跳一次就 insert/remove 一回黑底相机，
+			// 相机列表疯狂变动 → 整个画面黑掉。黑底留着不动，成本只是一次清屏。
 			return;
 		}
 
@@ -508,7 +508,10 @@ class FakeWindow
 			// 基准必须钉死：PlayState 每帧会把 camGame.zoom 往 defaultCamZoom（≈1）lerp，
 			// 一旦把这当成「模组想要的 zoom」反查进 baseZ，缩放就被每帧抵消掉，
 			// 表现就是「改 scaleBias 完全看不出大小变化，只有位置跟着动」。
-			final newZ = st.baseZ * s;
+			var newZ = st.baseZ * s;
+			// 保护：baseZ 若取到 0 / NaN（相机还没 setSize 完就被接管），
+			// newZ 会变成 0，set_zoom(0) 之后整层直接消失 —— 表现就是「假窗口全黑」。
+			if (!Math.isFinite(newZ) || newZ <= 0.02) newZ = (s > 0.02) ? s : 0.02;
 
 			// 每台相机用「自己的有效缩放」反算 scroll，不能所有相机共用一个 -ox/s。
 			// 原因：camGame 的 zoom 是歌里定的 defaultCamZoom（常见 0.9~1.0），

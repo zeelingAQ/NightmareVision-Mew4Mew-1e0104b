@@ -70,7 +70,7 @@ class WindowCamera extends FunkinCamera
 		// 阈值放宽到 0.006：每次写 zoom 都会走 setScale → updateScrollRect →
 		// updateInternalSpritePositions（重排 canvas 与裁剪矩形），缩放演出期间每帧写会很卡。
 		// 0.6% 的档差肉眼看不出跳，但 setScale 次数少一大截。
-		if (fwZoom > 0 && Math.abs(zoom - fwZoom) > 0.006) zoom = fwZoom;
+		if (fwZoom > 0 && Math.abs(zoom - fwZoom) > 0.004) zoom = fwZoom;
 
 		if (fwUseCamXY)
 		{

@@ -2053,10 +2053,14 @@ class PlayState extends MusicBeatState
 		// 模组把播放速率冻成 0 = 还在选人/过场，这时一个暂停键都不该存在
 		final canShowPause:Bool = ClientPrefs.mobilePauseButton && canPause && playbackRate > 0 && !endingSong && !isDead && !subOpen;
 
-		if (pauseButton != null && (pauseButton.visible != canShowPause || pauseButton.active != canShowPause))
+		// 只跟着 canShowPause 控制「看不看得见」，不把 active 也关掉。
+		// 原来两者一起关：脚本一设 canPause=false / 还没起拍，active 就变 false，
+		// PauseButton.globalUpdate 第一行 `if (!active) return` 直接早退 —— 按了完全没反应。
+		// 看不见的时候本来也不会被点到，active 保持 true 更安全。
+		if (pauseButton != null && pauseButton.visible != canShowPause)
 		{
 			pauseButton.visible = canShowPause;
-			pauseButton.active = canShowPause;
+			pauseButton.active = true;
 		}
 
 		// 选人的唯一可靠信号：脚本显式写了 `PlayState.instance.playbackRate = 0`。
