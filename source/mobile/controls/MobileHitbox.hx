@@ -197,15 +197,18 @@ class MobileHitbox extends TouchInputManager
 		final sx = (FlxG.width > 0) ? ww / FlxG.width : 1;
 		final sy = (FlxG.height > 0) ? wh / FlxG.height : 1;
 
+		if (!Math.isFinite(sx) || !Math.isFinite(sy) || sx <= 0 || sy <= 0) return;
+
 		for (i in 0...buttons.length)
 		{
 			final o = _origRects[i];
 			if (o == null) continue;
 			final btn = buttons[i];
+			// 只动 scale 和位置：直接写 width/height 会走 FlxSprite.set_width（内部按 frameWidth 重算 scale），
+			// 多次写会把按钮尺寸拖崩、跑到屏幕外，表现就是「hitbox 不见了」。
+			btn.scale.set(sx, sy);
 			btn.x = wx + o[0] * sx;
 			btn.y = wy + o[1] * sy;
-			btn.width = o[2] * sx;
-			btn.height = o[3] * sy;
 		}
 	}
 
