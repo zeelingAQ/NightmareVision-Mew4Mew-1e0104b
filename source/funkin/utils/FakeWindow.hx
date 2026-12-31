@@ -230,8 +230,8 @@ class FakeWindow
 
 		Lib.current.stage.addEventListener(Event.ENTER_FRAME, _ -> apply());
 
-		// 渲染前再压一次真实窗口尺寸，避免「脚本刚写完就被拿去渲染」那一帧漏出去
-		FlxG.signals.postUpdate.add(forceFullWindow);
+		// 注意：原先这里还挂了一个 postUpdate → forceFullWindow，等于每帧压两次窗口几何。
+		// ENTER_FRAME 那次已经在每帧开头压过了，脚本读到的始终是全屏，重复压没有收益，只会多耗。
 
 		// 相机的 scroll 每帧会被 follow（camGame 跟 camFollow）重算，
 		// 必须在 FlxG.cameras.update() 之后、渲染之前再写一次，否则缩放后的画面不居中。
@@ -355,6 +355,9 @@ class FakeWindow
 				restoreAllCameras();
 				currentScale = 1;
 			}
+			// 窗口收起后把黑底相机也摘掉：留着就是每帧多一次全屏清屏
+			if (backdrop != null && FlxG.cameras.list.indexOf(backdrop) != -1)
+				FlxG.cameras.remove(backdrop);
 			return;
 		}
 
@@ -404,6 +407,9 @@ class FakeWindow
 		currentScale = s;
 	}
 
+	/** camHUD 的引用缓存（避免每帧反射）。 */
+	static var hudCam:FlxCamera = null;
+
 	/** 假窗口当前是否生效（触控命中区要跟着窗口矩形走，否则看到的箭头和能按的地方对不上）。 */
 	public static var windowActive:Bool = false;
 	/** 窗口矩形（FlxG.width/height 逻辑坐标，假窗口未生效时等于全屏）。 */
@@ -417,8 +423,14 @@ class FakeWindow
 		if (backdrop != null)
 		{
 			if (FlxG.cameras.list.indexOf(backdrop) == -1) FlxG.cameras.insert(backdrop, 0, false);
-			backdrop.width = FlxG.width;
-			backdrop.height = FlxG.height;
+			// 只在真的变了才写。cam.width/height 是 set 属性，每帧赋值会走
+			// setSize → updateScrollRect → updateInternalSpritePositions → cameraResized，
+			// 每帧重排一遍相机的画布/裁剪矩形，纯属白烧 GPU 和 CPU。
+			if (backdrop.width != FlxG.width || backdrop.height != FlxG.height)
+			{
+				backdrop.width = FlxG.width;
+				backdrop.height = FlxG.height;
+			}
 			return;
 		}
 
@@ -521,9 +533,11 @@ class FakeWindow
 				if (cam == FlxG.camera && FlxG.state != null) Reflect.setField(FlxG.state, "defaultCamZoom", newZ);
 				wc.fwShiftX = st.ox;
 				wc.fwShiftY = st.oy;
-				// HUD 层单独走相机坐标平移（元素是 scrollFactor=0），否则整层不跟着窗口走
-				final hudRef:Dynamic = (FlxG.state != null) ? Reflect.field(FlxG.state, "camHUD") : null;
-				wc.fwUseCamXY = (hudRef != null && cam == hudRef);
+				// HUD 层单独走相机坐标平移（元素是 scrollFactor=0），否则整层不跟着窗口走。
+				// 引用缓存起来：每帧对每台相机做一次 Reflect.field 在手机上不便宜。
+				if (hudCam == null || FlxG.cameras.list.indexOf(hudCam) == -1)
+					hudCam = (FlxG.state != null) ? Reflect.field(FlxG.state, "camHUD") : null;
+				wc.fwUseCamXY = (hudCam != null && cam == hudCam);
 				st.s = s;
 				st.appliedZ = newZ;
 				st.appliedW = cam.width;

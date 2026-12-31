@@ -144,14 +144,45 @@ class MobileVirtualPad extends TouchInputManager
 		else
 		#end
 		{
-			if (!Assets.exists(path))
-			{
-				path = 'assets/mobile/images/virtualpad/default.png';
-				cacheKey = path;
-			}
-			
+			// 三条路依次试：APK 内 assets → 文件系统（content 解压后的真实路径）→ 纯色兜底。
+			// 只走 Assets 的话，content 模式下路径命不中就会抛异常，整个 pad 直接建不起来，
+			// 表现就是「选人/暂停界面的按键按不动」。
 			graphic = FlxG.bitmap.get(cacheKey);
-			if (graphic == null) graphic = FlxGraphic.fromBitmapData(Assets.getBitmapData(path), false, cacheKey);
+
+			if (graphic == null)
+			{
+				var bd:BitmapData = null;
+
+				try
+				{
+					if (Assets.exists(path)) bd = Assets.getBitmapData(path);
+				}
+				catch (e:Dynamic) {}
+
+				if (bd == null)
+				{
+					try
+					{
+						if (sys.FileSystem.exists(path)) bd = BitmapData.fromFile(path);
+					}
+					catch (e:Dynamic) {}
+				}
+
+				if (bd == null)
+				{
+					try
+					{
+						if (Assets.exists(path)) bd = Assets.getBitmapData(path);
+					}
+					catch (e:Dynamic) {}
+
+					bd = new BitmapData(90, 90, true, 0x66FFFFFF);
+					cacheKey = 'fallback_${Graphic}';
+					graphic = FlxG.bitmap.get(cacheKey);
+				}
+
+				if (graphic == null && bd != null) graphic = FlxGraphic.fromBitmapData(bd, false, cacheKey);
+			}
 		}
 		
 		var button = new TouchButton(X, Y, IDs);

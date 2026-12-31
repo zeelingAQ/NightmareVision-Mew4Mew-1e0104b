@@ -44,12 +44,53 @@ class PauseButton extends FlxSprite
 		if (bitmap != null)
 		{
 			var graphic:FlxGraphic = FlxGraphic.fromBitmapData(bitmap);
-			
-			frames = FlxAtlasFrames.fromSparrow(graphic, openfl.utils.Assets.getText(xmlPath));
-			
-			animation.addByPrefix('idle', 'pause0000', 24, false);
-			animation.addByPrefix('press', 'pause', 24, false);
-			animation.play('idle');
+
+			// xml 先走文件系统（和上面的 BitmapData.fromFile 同一路径语义），再退回 APK assets。
+			// 之前只用 Assets.getText：content 模式下路径命不中会抛异常，frames 建不起来，
+			// 按钮就变成 0x0 的无形 sprite —— 看得见图标也点不到，这就是「暂停键没生效」。
+			var xml:String = null;
+
+			try
+			{
+				if (sys.FileSystem.exists(xmlPath)) xml = sys.io.File.getContent(xmlPath);
+			}
+			catch (e:Dynamic) {}
+
+			if (xml == null)
+			{
+				try
+				{
+					xml = openfl.utils.Assets.getText(xmlPath);
+				}
+				catch (e:Dynamic) {}
+			}
+
+			if (xml != null && xml.length > 0)
+			{
+				try
+				{
+					frames = FlxAtlasFrames.fromSparrow(graphic, xml);
+					animation.addByPrefix('idle', 'pause0000', 24, false);
+					animation.addByPrefix('press', 'pause', 24, false);
+					animation.play('idle');
+				}
+				catch (e:Dynamic)
+				{
+					trace('PauseButton: atlas parse failed ($e)');
+				}
+			}
+			else
+			{
+				trace('PauseButton: pauseButton.xml not readable, using raw bitmap');
+			}
+
+			// 兜底：atlas 没建成也至少是一块能点的图，别再出现 0x0 的死按钮
+			if (frames == null) loadGraphic(graphic);
+		}
+		else
+		{
+			// 连 png 都没读到也要留一块能点的区域
+			makeGraphic(56, 56, 0x66FFFFFF);
 		}
 
 		antialiasing = true;

@@ -67,7 +67,10 @@ class WindowCamera extends FunkinCamera
 		// 接管：先定缩放（只在真的变了才写，避免每帧触发 setScale），再按**当前真实 zoom** 定取景。
 		// scroll.x = -窗口左上角x / zoom 保证 world=0 一像素不差地落在 (fwOx, fwOy)，
 		// 与这一帧实际生效的 zoom 严格自洽，缩放过程中不会出现「内容往一侧漂」。
-		if (fwZoom > 0 && Math.abs(zoom - fwZoom) > 0.002) zoom = fwZoom;
+		// 阈值放宽到 0.006：每次写 zoom 都会走 setScale → updateScrollRect →
+		// updateInternalSpritePositions（重排 canvas 与裁剪矩形），缩放演出期间每帧写会很卡。
+		// 0.6% 的档差肉眼看不出跳，但 setScale 次数少一大截。
+		if (fwZoom > 0 && Math.abs(zoom - fwZoom) > 0.006) zoom = fwZoom;
 
 		if (fwUseCamXY)
 		{
