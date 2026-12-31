@@ -148,6 +148,7 @@ class FakeWindow
 			final st2 = state.get(cam);
 			if (st2 != null && cam.zoom != 0)
 			{
+				// st.ox 已经是「相对居中」的位移量，居中本身由 zoom 的中心缩放负责
 				cam.scroll.x = -st2.ox / cam.zoom;
 				cam.scroll.y = -st2.oy / cam.zoom;
 			}
@@ -505,8 +506,8 @@ class FakeWindow
 			// 也就是整层内容相对窗口左上角缩了 baseZ 倍 —— 背景、人物、HUD 各偏各的，
 			// 看起来就是「分成三层没对齐」。改成把窗口左上角交给相机、由它按自己当前 zoom 反算，
 			// 每层的世界原点就都精确落在 (ox, oy)。
-			st.ox = ox;
-			st.oy = oy;
+			st.ox = ox - (FlxG.width - FlxG.width * s) * 0.5;
+			st.oy = oy - (FlxG.height - FlxG.height * s) * 0.5;
 
 			// 内容相机（WindowCamera）把取景直接交给相机自身 update()：
 			// 它每帧先写 zoom/scroll 再渲染，不存在「PlayState 写一次、我们抢回一次」的交替。
@@ -518,8 +519,8 @@ class FakeWindow
 				wc.fwZoom = newZ;
 				// PlayState 的 zoom lerp 靶子同步成我们的值，别让它在我们不接管时往回拉
 				if (cam == FlxG.camera && FlxG.state != null) Reflect.setField(FlxG.state, "defaultCamZoom", newZ);
-				wc.fwOx = ox;
-				wc.fwOy = oy;
+				wc.fwShiftX = st.ox;
+				wc.fwShiftY = st.oy;
 				// HUD 层单独走相机坐标平移（元素是 scrollFactor=0），否则整层不跟着窗口走
 				final hudRef:Dynamic = (FlxG.state != null) ? Reflect.field(FlxG.state, "camHUD") : null;
 				wc.fwUseCamXY = (hudRef != null && cam == hudRef);

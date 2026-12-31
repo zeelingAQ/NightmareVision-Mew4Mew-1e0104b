@@ -33,8 +33,17 @@ class WindowCamera extends FunkinCamera
 	 * 若外部先按目标 zoom 算好 scroll 再传进来，而 zoom 因为阈值没写进去，
 	 * 这一帧的 (scroll, zoom) 就不自洽，画面会顺着缩放往一边漂。
 	 */
-	public var fwOx:Float = 0;
-	public var fwOy:Float = 0;
+	/**
+	 * 相对「居中」的额外位移（屏幕逻辑像素）。
+	 *
+	 * 注意这里不传窗口左上角坐标：Flixel 的相机缩小时，画布是以**相机中心**为基准缩放的
+	 * （`FlxCamera.updateInternalSpritePositions()` 里 `canvas.x = -0.5*width*(scaleX-initialZoom)*scale`），
+	 * 所以 zoom 一变小，画面自己就已经居中了。再把「居中量」当平移补一遍就是补两次，
+	 * 结果整体偏到两倍位置 —— 这正是之前「HUD 还是偏」的原因。
+	 * 这里只补 suki 的窗口位移演出（窗口左右/上下移动的那部分），居中交给 zoom 自己。
+	 */
+	public var fwShiftX:Float = 0;
+	public var fwShiftY:Float = 0;
 
 	/**
 	 * 平移通道选择。
@@ -62,16 +71,17 @@ class WindowCamera extends FunkinCamera
 
 		if (fwUseCamXY)
 		{
-			// scrollFactor = 0 的层：靠相机自身位置把整层搬到窗口左上角
-			if (Math.abs(x - fwOx) > 0.01) x = fwOx;
-			if (Math.abs(y - fwOy) > 0.01) y = fwOy;
+			// scrollFactor = 0 的层（HUD/箭头）：scroll 无效，用相机位置补位移。
+			// 居中仍由 zoom 的「以中心缩放」负责，这里只加演出位移。
+			if (Math.abs(x - fwShiftX) > 0.01) x = fwShiftX;
+			if (Math.abs(y - fwShiftY) > 0.01) y = fwShiftY;
 			if (scroll.x != 0 || scroll.y != 0) scroll.set(0, 0);
 		}
 		else
 		{
-			// scrollFactor = 1 的层：scroll.x = -窗口左上角x / zoom
-			// 保证 world=0 一像素不差地落在 (fwOx, fwOy)，与这一帧实际生效的 zoom 严格自洽。
-			scroll.set(-fwOx / zoom, -fwOy / zoom);
+			// scrollFactor = 1 的层：屏幕位移 = -scroll * zoom，所以 scroll = -位移 / zoom。
+			// 用这一帧实际生效的 zoom 反算，缩放过程中位移与缩放严格同步。
+			scroll.set(-fwShiftX / zoom, -fwShiftY / zoom);
 		}
 
 		// 特效照旧更新，但不再走父类的 follow / updateScroll，
